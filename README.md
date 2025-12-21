@@ -27,7 +27,7 @@ Tyto údaje budou přehledně zobrazeny na grafickém OLED displeji, který při
 - Vytvořte přehlednou dokumentaci k přípravě, způsobu realizace, k funkčnosti a vlastnostem řešení projektu.
 - Řešení (projekt, bez binárních souborů sestavitelných na základě zdrojových souborů v projektu, a dokumentaci ve zdrojové i binární, tj. PDF, podobě) odevzdávejte prostřednictvím IS v jediném ZIP archívu pojmenovaném dle vašeho loginu (např. `xlogin00.zip`).
 - Předvedení řešení se implicitně předpokládá distanční formou, kdy vytvoříte krátké demonstrační video prokazující vlastnosti výsledného řešení.
-  - Video nahrajete na youtube -- provide link in documentation?
+  - Video nahrajete na (youtube, google disk, etc)
 
 - Souhrnné hodnocení projektu bude provedeno na základě zohlednění několika dílčích složek:
   - dokumentace (až 4 body)
