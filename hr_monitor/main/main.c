@@ -13,78 +13,8 @@
 #include "main.h"
 #include "ssd1306.h"
 #include "encoder.h"
-
-/* ========== Pins / HW ========= */
-
-#define I2C_PORT I2C_NUM_0
-#define SDA_GPIO 21
-#define SCL_GPIO 22
-
-#define ENC_CLK_GPIO 25
-#define ENC_DT_GPIO 26
-#define ENC_SW_GPIO 27
-
-#define MAX30102_ADDR 0x57
-
-/* ========= MAX30102 regs ========= */
-
-#define REG_INTR_STATUS_1 0x00
-#define REG_INTR_STATUS_2 0x01
-#define REG_FIFO_WR_PTR 0x04
-#define REG_OVF_COUNTER 0x05
-#define REG_FIFO_RD_PTR 0x06
-#define REG_FIFO_DATA 0x07
-#define REG_FIFO_CONFIG 0x08
-#define REG_MODE_CONFIG 0x09
-#define REG_SPO2_CONFIG 0x0A
-#define REG_LED1_PA 0x0C
-#define REG_LED2_PA 0x0D
-
-/* ========= Sampling ========= */
-
-#define SAMPLE_PERIOD_MS 10 // 100 Hz
-
-/* ========= BPM / DSP (simple peak detect) ========= */
-
-#define DC_ALPHA 0.90f
-#define PEAK_THRESHOLD 250
-
-#define MIN_BPM 40
-#define MAX_BPM 180
-#define REFRACTORY_MS 400
-#define SIGNAL_SETTLE_MS 1000
-#define BPM_AVG_SIZE 4
-
-/* ========= Proximity detection ========= */
-
-#define IR_PROXIMITY_CLOSE 70000
-#define IR_PROXIMITY_FAR 30000
-
-/* ========= UI / Modes ========= */
-
-enum {
-    LINE_HEADER = 0,
-    LINE_1 = 1,
-    LINE_2 = 2,
-    LINE_TEMP = 4,
-    LINE_BPM_SPO2 = 5,
-    LINE_USR_NOTIF = 7
-};
-
-typedef enum
-{
-    MODE_HR = 0,   // HR view (IR only, implemented via SpO2 mode with RED disabled)
-    MODE_SPO2 = 1, // SpO2 view (RED+IR)
-} ui_mode_t;
-
-/* ========= SPO2 related ========= */
-
-#define SPO2_BUF_LEN 100
-#define SPO2_UPDATE_STEP 25
-#define SPO2_SR_HZ 100
-#define SMP_AVE 4
-#define EFFECTIVE_SPS (SPO2_SR_HZ / SMP_AVE) // 25
-#define SAMPLE_DT_MS (1000 / EFFECTIVE_SPS)  // 40
+#include "max30102.h"
+#include "spo2_algorithm.h"
 
 static void oled_line16(SSD1306_t *dev, int line, const char *fmt, ...)
 {
@@ -116,6 +46,8 @@ static int64_t ui_lock_until_ms = 0;
 
 static bool finger_present = false;
 static int64_t finger_time_ms = 0;
+static int finger_on_count = 0;
+static int finger_off_count = 0;
 
 static float dc_estimate = 0;
 static int32_t prev2_ac = 0;
@@ -128,15 +60,11 @@ static int bpm_hist[BPM_AVG_SIZE];
 static int bpm_index = 0;
 
 static encoder_t enc;
+static max30102_t max_dev;
 
 // spo2
-static uint32_t ir_buf[SPO2_BUF_LEN];
-static uint32_t red_buf[SPO2_BUF_LEN];
-static int buf_fill = 0;
-static int step_fill = 0;
-
-static int32_t spo2_val = -999, algo_hr = 0;
-static int8_t spo2_ok = 0, hr_ok = 0;
+static int32_t spo2_val = -999;
+static int8_t spo2_ok = 0;
 
 ///////////////////////////////////////////////////////////////////////////////
 static void ui_draw_temp(SSD1306_t *dev)
@@ -145,45 +73,6 @@ static void ui_draw_temp(SSD1306_t *dev)
         oled_line16(dev, LINE_TEMP, "Temp: --.-C");
     else
         oled_line16(dev, LINE_TEMP, "Temp:%5.1fC", (double)last_temp_c);
-}
-
-static void spo2_buf_reset(void)
-{
-    buf_fill = 0;
-    step_fill = 0;
-}
-
-static void spo2_buf_push(uint32_t ir, uint32_t red)
-{
-    if (buf_fill < SPO2_BUF_LEN)
-    {
-        ir_buf[buf_fill] = ir;
-        red_buf[buf_fill] = red;
-        buf_fill++;
-        if (buf_fill == SPO2_BUF_LEN)
-            step_fill = 0;
-        return;
-    }
-
-    // Collect 25 new samples into tail, then shift and repeat
-    ir_buf[SPO2_BUF_LEN - SPO2_UPDATE_STEP + step_fill] = ir;
-    red_buf[SPO2_BUF_LEN - SPO2_UPDATE_STEP + step_fill] = red;
-    step_fill++;
-
-    if (step_fill >= SPO2_UPDATE_STEP)
-    {
-        memmove(ir_buf, ir_buf + SPO2_UPDATE_STEP, (SPO2_BUF_LEN - SPO2_UPDATE_STEP) * sizeof(uint32_t));
-        memmove(red_buf, red_buf + SPO2_UPDATE_STEP, (SPO2_BUF_LEN - SPO2_UPDATE_STEP) * sizeof(uint32_t));
-        step_fill = 0;
-    }
-}
-
-static void spo2_reset_buf(void)
-{
-    buf_fill = 0;
-    step_fill = 0;
-    spo2_val = -999;
-    spo2_ok = 0;
 }
 
 static void bpm_reset(void)
@@ -258,127 +147,6 @@ static bool process_ir_sample(int32_t ir, int64_t now_ms)
     return beat;
 }
 
-/* =================== MAX30102 ===================*/
-
-static esp_err_t max30102_read_reg(uint8_t reg, uint8_t *value)
-{
-    return i2c_master_write_read_device(
-        I2C_PORT, MAX30102_ADDR,
-        &reg, 1,
-        value, 1,
-        pdMS_TO_TICKS(100));
-}
-
-static bool max30102_read_sample(int32_t *red, int32_t *ir)
-{
-    uint8_t reg = REG_FIFO_DATA;
-    uint8_t d[6];
-
-    if (i2c_master_write_read_device(
-            I2C_PORT, MAX30102_ADDR,
-            &reg, 1, d, sizeof(d),
-            pdMS_TO_TICKS(100)) != ESP_OK)
-        return false;
-
-    int32_t led1 = ((((int32_t)d[0] << 16) | ((int32_t)d[1] << 8) | d[2]) & 0x03FFFF);
-    int32_t led2 = ((((int32_t)d[3] << 16) | ((int32_t)d[4] << 8) | d[5]) & 0x03FFFF);
-
-    *ir = led1;
-    *red = led2;
-    return true;
-}
-
-// Reads ONE SpO2-mode sample (6 bytes): LED1 triplet then LED2 triplet.
-static bool max30102_read_one_sample(int32_t *red, int32_t *ir)
-{
-    uint8_t reg = REG_FIFO_DATA;
-    uint8_t d[6];
-
-    if (i2c_master_write_read_device(I2C_PORT, MAX30102_ADDR, &reg, 1, d, sizeof(d), pdMS_TO_TICKS(100)) != ESP_OK)
-        return false;
-
-    int32_t led1 = ((((int32_t)d[0] << 16) | ((int32_t)d[1] << 8) | d[2]) & 0x03FFFF);
-    int32_t led2 = ((((int32_t)d[3] << 16) | ((int32_t)d[4] << 8) | d[5]) & 0x03FFFF);
-
-    *ir = led1; // your confirmed mapping
-    *red = led2;
-    return true;
-}
-
-static esp_err_t max30102_write_reg(uint8_t reg, uint8_t value)
-{
-    uint8_t data[2] = {reg, value};
-    return i2c_master_write_to_device(
-        I2C_PORT, MAX30102_ADDR,
-        data, sizeof(data),
-        pdMS_TO_TICKS(100));
-}
-
-
-static void max30102_fifo_clear(void)
-{
-    (void)max30102_write_reg(REG_FIFO_WR_PTR, 0x00);
-    (void)max30102_write_reg(REG_OVF_COUNTER, 0x00);
-    (void)max30102_write_reg(REG_FIFO_RD_PTR, 0x00);
-
-    uint8_t tmp;
-    (void)max30102_read_reg(REG_INTR_STATUS_1, &tmp);
-    (void)max30102_read_reg(REG_INTR_STATUS_2, &tmp);
-}
-
-/* FIFO in SpO2 mode gives LED1 sample then LED2 sample. So: led1 -> IR, led2 -> RED. */
-static bool max30102_read_red_ir(int32_t *red, int32_t *ir)
-{
-    uint8_t reg = REG_FIFO_DATA;
-    uint8_t d[6];
-
-    esp_err_t err = i2c_master_write_read_device(
-        I2C_PORT, MAX30102_ADDR,
-        &reg, 1,
-        d, sizeof(d),
-        pdMS_TO_TICKS(100));
-
-    if (err != ESP_OK)
-        return false;
-
-    int32_t led1 = (((int32_t)d[0] << 16) | ((int32_t)d[1] << 8) | d[2]) & 0x03FFFF;
-    int32_t led2 = (((int32_t)d[3] << 16) | ((int32_t)d[4] << 8) | d[5]) & 0x03FFFF;
-
-    *ir = led1;  // swapped mapping: LED1 = IR
-    *red = led2; // swapped mapping: LED2 = RED
-    return true;
-}
-
-static void max30102_config_hr(void)
-{
-    (void)max30102_write_reg(REG_MODE_CONFIG, 0x40);
-    vTaskDelay(pdMS_TO_TICKS(50));
-
-    (void)max30102_write_reg(REG_MODE_CONFIG, 0x03);                      // SpO2 mode (6-byte FIFO)
-    (void)max30102_write_reg(REG_FIFO_CONFIG, 0x40);                      // SMP_AVE=4 (bits 7:5)
-    (void)max30102_write_reg(REG_SPO2_CONFIG, 0x27); // 0x27: 100sps, PW=411us
-
-    (void)max30102_write_reg(REG_LED1_PA, 0x1F); // IR on
-    (void)max30102_write_reg(REG_LED2_PA, 0x00); // RED off
-
-    max30102_fifo_clear();
-}
-
-static void max30102_config_spo2(void)
-{
-    (void)max30102_write_reg(REG_MODE_CONFIG, 0x40);
-    vTaskDelay(pdMS_TO_TICKS(50));
-
-    (void)max30102_write_reg(REG_MODE_CONFIG, 0x03);
-    (void)max30102_write_reg(REG_FIFO_CONFIG, 0x40);
-    (void)max30102_write_reg(REG_SPO2_CONFIG, 0x27); // 0x27
-
-    (void)max30102_write_reg(REG_LED1_PA, 0x1F); // IR
-    (void)max30102_write_reg(REG_LED2_PA, 0x1F); // RED
-
-    max30102_fifo_clear();
-}
-
 /* =================== Initialize =================== */
 
 static void encoder_setup(void)
@@ -439,11 +207,11 @@ static void switch_mode(ui_mode_t new_mode, SSD1306_t *dev)
 
     if (current_mode == MODE_HR)
     {
-        max30102_config_hr();
+        max30102_config_hr(&max_dev);
     }
     else
     {
-        max30102_config_spo2();
+        max30102_config_spo2(&max_dev);
     }
 }
 
@@ -466,127 +234,7 @@ static void ui_update(SSD1306_t *dev)
     }
 }
 
-/* =================== Temperature =================== */
-
-static bool max30102_read_temperature(float *temp_c)
-{
-    (void)max30102_write_reg(0x21, 0x01); // start conversion
-    vTaskDelay(pdMS_TO_TICKS(30));
-
-    uint8_t tint_raw, tfrac_raw;
-    if (max30102_read_reg(0x1F, &tint_raw) != ESP_OK)
-        return false;
-    if (max30102_read_reg(0x20, &tfrac_raw) != ESP_OK)
-        return false;
-
-    int8_t tint = (int8_t)tint_raw;
-    *temp_c = tint + (tfrac_raw & 0x0F) * 0.0625f;
-    return true;
-}
-
-static bool spo2_window_full = false;
-static int spo2_decim = 0; // 0..3, keep every 4th sample -> 25sps from 100sps
-
-
-static void spo2_buf_push_25sps(uint32_t ir, uint32_t red)
-{
-    // Build initial window
-    if (!spo2_window_full)
-    {
-        ir_buf[buf_fill] = ir;
-        red_buf[buf_fill] = red;
-        buf_fill++;
-
-        if (buf_fill >= SPO2_BUF_LEN)
-        {
-            spo2_window_full = true;
-            step_fill = 0;
-        }
-        return;
-    }
-
-    // Sliding window: shift first, then write new 25-sample chunk into tail
-    if (step_fill == 0)
-    {
-        memmove(ir_buf, ir_buf + SPO2_UPDATE_STEP, (SPO2_BUF_LEN - SPO2_UPDATE_STEP) * sizeof(uint32_t));
-        memmove(red_buf, red_buf + SPO2_UPDATE_STEP, (SPO2_BUF_LEN - SPO2_UPDATE_STEP) * sizeof(uint32_t));
-    }
-
-    int tail = (SPO2_BUF_LEN - SPO2_UPDATE_STEP) + step_fill;
-    ir_buf[tail] = ir;
-    red_buf[tail] = red;
-
-    step_fill++;
-    if (step_fill >= SPO2_UPDATE_STEP)
-        step_fill = 0; // marks “window updated”
-}
-
-static void spo2_compute_simple(void)
-{
-    if (!spo2_window_full)
-    {
-        spo2_ok = 0;
-        return;
-    }
-
-    // DC means
-    double ir_mean = 0, red_mean = 0;
-    for (int i = 0; i < SPO2_BUF_LEN; i++)
-    {
-        ir_mean += ir_buf[i];
-        red_mean += red_buf[i];
-    }
-    ir_mean /= SPO2_BUF_LEN;
-    red_mean /= SPO2_BUF_LEN;
-
-    // Reject if finger is weak / LEDs off / nonsense
-    if (ir_mean < 5000 || red_mean < 1000)
-    {
-        spo2_ok = 0;
-        return;
-    }
-
-    // AC RMS
-    double ir_ac2 = 0, red_ac2 = 0;
-    for (int i = 0; i < SPO2_BUF_LEN; i++)
-    {
-        double ir_ac = (double)ir_buf[i] - ir_mean;
-        double red_ac = (double)red_buf[i] - red_mean;
-        ir_ac2 += ir_ac * ir_ac;
-        red_ac2 += red_ac * red_ac;
-    }
-    double ir_rms = sqrt(ir_ac2 / SPO2_BUF_LEN);
-    double red_rms = sqrt(red_ac2 / SPO2_BUF_LEN);
-
-    // Need some pulsation; otherwise SpO2 is garbage
-    if (ir_rms < 30 || red_rms < 30)
-    {
-        spo2_ok = 0;
-        return;
-    }
-
-    // Ratio of ratios
-    double R = (red_rms / red_mean) / (ir_rms / ir_mean);
-
-    // Common practical approximation (not medical grade, but works for demo)
-    double spo2 = 110.0 - 25.0 * R;
-
-    if (spo2 < 0)
-        spo2 = 0;
-    if (spo2 > 100)
-        spo2 = 100;
-
-    // Validity gate (tune if needed)
-    if (R < 0.2 || R > 2.0)
-    {
-        spo2_ok = 0;
-        return;
-    }
-
-    spo2_val = (int32_t)lround(spo2);
-    spo2_ok = 1;
-}
-
+// DEBUG
 static void draw_status(SSD1306_t *dev, ui_mode_t mode, int32_t ir, int32_t red)
 {
     if (mode == MODE_SPO2)
@@ -594,6 +242,7 @@ static void draw_status(SSD1306_t *dev, ui_mode_t mode, int32_t ir, int32_t red)
     else
         oled_line16(dev, LINE_HEADER, "IR:%3ldk RED: --", (long)(ir / 1000));
 }
+
 /* ========= Main ========= */
 void app_main(void)
 {
@@ -601,6 +250,7 @@ void app_main(void)
 
     i2c_init_bus();
     encoder_setup();
+    ESP_ERROR_CHECK(max30102_init(&max_dev, I2C_PORT, MAX30102_DEFAULT_ADDR));
 
     spi_master_init(&dev,
                     CONFIG_MOSI_GPIO,
@@ -625,7 +275,7 @@ void app_main(void)
             next_temp_ms = now_ms + 1000;
 
             float t;
-            if (max30102_read_temperature(&t))
+            if (max30102_read_temperature(&max_dev, &t))
                 last_temp_c = t;
             else
                 last_temp_c = NAN;
@@ -638,7 +288,7 @@ void app_main(void)
         ui_draw_menu(&dev);
 
         int32_t ir = 0, red = 0;
-        if (!max30102_read_sample(&red, &ir))
+        if (!max30102_read_sample(&max_dev, &red, &ir))
             continue;
 
         int64_t ts_ms = esp_timer_get_time() / 1000;
@@ -647,59 +297,71 @@ void app_main(void)
         //draw_status(&dev, current_mode, ir, red);
 
         // Finger detect
-        if (!finger_present && ir > IR_PROXIMITY_CLOSE)
+        if (!finger_present)
         {
-            finger_present = true;
-            finger_time_ms = ts_ms;
-            dsp_reset(ir);
-            spo2_reset_buf();
-            oled_line16(&dev, LINE_USR_NOTIF, "Keep still...");
-            vTaskDelay(pdMS_TO_TICKS(500)); // 1/2s
+            if (ir > IR_PROXIMITY_CLOSE)
+            {
+                if (++finger_on_count >= FINGER_STABLE_SAMPLES)
+                {
+                    finger_present = true;
+                    finger_on_count = 0;
+                    finger_off_count = 0;
+                    finger_time_ms = ts_ms;
+                    dsp_reset(ir);
+                    spo2_algo_reset();
+                    oled_line16(&dev, LINE_USR_NOTIF, "Keep still...");
+                    vTaskDelay(pdMS_TO_TICKS(500)); // 1/2s
+                    max30102_fifo_clear(&max_dev);
+                }
+            }
+            else
+            {
+                finger_on_count = 0;
+            }
+        }
+        else
+        {
+            if (ir < IR_PROXIMITY_FAR)
+            {
+                if (++finger_off_count >= FINGER_STABLE_SAMPLES)
+                {
+                    finger_present = false;
+                    finger_on_count = 0;
+                    finger_off_count = 0;
+                    dsp_reset(0);
+                    spo2_algo_reset();
+                    oled_line16(&dev, LINE_USR_NOTIF, "Touch the sensor.");
+                }
+            }
+            else
+            {
+                finger_off_count = 0;
+            }
         }
 
         if (!finger_present)
             continue;
-            
-        else if (finger_present && ir < IR_PROXIMITY_FAR)
-        {
-            finger_present = false;
-            dsp_reset(0);
-            spo2_reset_buf();
-            oled_line16(&dev, LINE_USR_NOTIF, "Touch the sensor.");
-            
-        }
 
         if (current_mode == MODE_HR)
         {
             if (process_ir_sample(ir, ts_ms))
             {
                 int avg = bpm_average(bpm);
-                oled_line16(&dev, LINE_BPM_SPO2, "BPM:  %d/min", avg);
-                vTaskDelay(pdMS_TO_TICKS(500)); // 1/2s
-                oled_line16(&dev, LINE_USR_NOTIF, "Wait for more acc res.");
+                oled_line16(&dev, LINE_BPM_SPO2, "HR:  %d BPM", avg);
+                oled_line16(&dev, LINE_USR_NOTIF, "Hold to settle.");
             }
         }
         else // MODE_SPO2
         {
-            // keep FIFO drained at 100Hz, but only feed algorithm at 25Hz
-            spo2_decim = (spo2_decim + 1) & 3;
-            if (spo2_decim == 0)
+            if (spo2_algo_update_100sps((uint32_t)ir, (uint32_t)red, &spo2_val, &spo2_ok))
             {
-                spo2_buf_push_25sps((uint32_t)ir, (uint32_t)red);
-
-                // Recompute once per “window update” (every 25 pushed samples)
-                if (spo2_window_full && step_fill == 0)
+                if (spo2_ok) 
                 {
-                    spo2_compute_simple();
-
-                    if (spo2_ok) 
-                    {
-                        oled_line16(&dev, LINE_BPM_SPO2, "SpO2:%d%%", (int)spo2_val);
-                        oled_line16(&dev, LINE_USR_NOTIF, "Let go now.");
-                    }
-                    else
-                        oled_line16(&dev, 4, "SpO2: --");
+                    oled_line16(&dev, LINE_BPM_SPO2, "SpO2:%d%%", (int)spo2_val);
+                    oled_line16(&dev, LINE_USR_NOTIF, "Hold to settle.");
                 }
+                else
+                    oled_line16(&dev, 4, "SpO2: --");
             }
         }
 

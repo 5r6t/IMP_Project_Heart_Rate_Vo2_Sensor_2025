@@ -11,12 +11,12 @@ typedef struct {
     gpio_num_t pin_dt;
     gpio_num_t pin_sw;
 
-    bool pullup_enable;            // enable internal pullups on all 3 pins
-    bool step_on_falling_edge;     // match your original behavior (true recommended)
-    bool invert_direction;         // flip +1/-1 if wiring feels reversed
+    bool pullup_enable; // pullups on all 3 pins
+    bool step_on_falling_edge;
+    bool invert_direction;
 
-    bool button_active_low;        // typical encoder switch is active-low
-    uint32_t button_debounce_ms;   // typical 200-400ms
+    bool button_active_low;
+    uint32_t button_debounce_ms;
 } encoder_config_t;
 
 typedef struct {
