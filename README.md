@@ -2,8 +2,6 @@
 
 **Microprocessors and Embedded Systems; Assignment Š10 – ESP32: Měření srdečního tepu [digitální senzor]**
 
-**Ing. Václav Šimek**
-
 ---
 
 ## Popis
@@ -55,24 +53,6 @@ Tyto údaje budou přehledně zobrazeny na grafickém OLED displeji, který při
 ## Termín odevzdání
 
 **21.12.2025 23:59:59**
-
-
-Display? Original link confusing: https://www.rhydolabz.com/0.96inch-oled-display-module-spi-i2c-128x64-7-pin-white?search=0.96%207%20pin
-git repo for display driver: https://github.com/nopnop2002/esp-idf-ssd1306
-
-MENUCONFIG OLED
-```
-(0) GRAM X OFFSET
-[ ] Flip upside down
-(23) MOSI GPIO number
-(18) SCLK GPIO number
-(5) CS GPIO number
-(17) DC GPIO number
-(16) RESET GPIO number
-```
-SENZOR ON
-SCL <= SCL
-SDA <= SDA
 
 ENCODER ON
 GPIO27 <= SW
