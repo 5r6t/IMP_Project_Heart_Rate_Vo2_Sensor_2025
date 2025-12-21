@@ -53,8 +53,3 @@ Tyto údaje budou přehledně zobrazeny na grafickém OLED displeji, který při
 ## Termín odevzdání
 
 **21.12.2025 23:59:59**
-
-ENCODER ON
-GPIO27 <= SW
-GPIO25 <= CLK
-GPIO26 <= DT
