@@ -1,0 +1,306 @@
+\documentclass[11pt]{article}
+\usepackage[ left=2cm, top=3cm, a4paper, text={17cm, 24cm}]{geometry}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{pdflscape}
+\usepackage[T1]{fontenc}
+\usepackage{tgschola}
+\usepackage[utf8]{inputenc}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{tgtermes}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+
+\usepackage[backend=biber,style=numeric,url=true]{biblatex}
+\addbibresource{bib.bib}
+\DeclareFieldFormat{url}{\url{#1}}
+
+\usepackage{titlesec}
+\titleformat*{\section}{\LARGE\bfseries}
+\titleformat*{\subsection}{\Large\bfseries}
+\titleformat*{\subsubsection}{\large\bfseries}
+\titleformat*{\paragraph}{\large\bfseries}
+\titleformat*{\subparagraph}{\large\bfseries}
+
+\begin{document}
+\catcode`\-=12
+% -------------------------------------------------------- %
+\begin{titlepage}
+\begin{center}
+    \Huge
+	\textsc{Brno University of Technology}\\
+    \huge
+	{\textsc{Faculty of Information Technology}}\\
+	
+	\vspace{\stretch{0.382}}
+	\LARGE
+	\textsc{Microprocessors and Embedded Systems}\\
+	\Huge
+    \textsc{Heart Rate Measurement using \texttt{ESP32}} \\
+	
+	\vspace{\stretch{0.618}}
+\end{center}
+{\Large \today \hfill
+Jaroslav Mervart (xmervaj00)}
+\end{titlepage}
+% -------------------------------------------------------- %
+\tableofcontents
+\newpage
+% -------------------------------------------------------- %
+\section{Introduction}
+The goal of this project was to design and implement a functional heart rate monitoring device, programmed primarily using the \texttt{ESP-IDF} framework. The components used in this project are:
+\begin{itemize}
+    \item \texttt{Wemos D1 R32} development board with \texttt{ESP32} SoC\footnote{\href{https://www.fit.vut.cz/person/simekv/public/IMP_projekt_board_ESP32_Wemos_D1_R32.pdf}{Wemos D1 R32 wiring diagram, last accessed 20.12.2025}}
+    \item \texttt{SSD1306} 7-pin OLED display (128$\times$64)\footnote{\href{\detokenize{https://www.rhydolabz.com/0.96inch-oled-display-module-spi-i2c-128x64-7-pin-white}}{SSD1306 OLED display, last accessed 20.12.2025}}
+    \item \texttt{MAX30102} heart rate and pulse oximeter sensor\footnote{\href{https://www.analog.com/en/products/max30102.html}{MAX30102 datasheet, last accessed 20.12.2025}}
+    \item \texttt{KY-040} Five-pin rotary encoder\footnote{\href{https://elty.pl/cs_CZ/p/Impulsni-modul-snimace-KY-040/1155}{Rotary encoder -- store page, last accessed 21.12.2025}}
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{11039756.jpeg}
+    \caption{All peripherals connected to the \texttt{Wemos} board}
+    \label{fig:placeholder}
+\end{figure}
+
+\subsection{Pinout}
+Components are connected to the \texttt{Wemos} board as described below.
+
+\subsubsection*{SSD1306 Display}
+\vspace{-1.5em}
+\begin{table}[H]
+        \begin{tabular}{|c|c|c|c|c|c|c|c|}
+        \hline
+             \textbf{Display}  & GND & VCC & D0 (Clock) & D1(MOSI) & RES (Reset)      & DC (Data/Command select)    & CS (Chip select)\\
+        \hline
+             \textbf{Board}    & GND & 3.3V & GPIO18  & GPIO23   & GPIO16   & GPIO17 & GPIO5\\
+        \hline
+        \end{tabular}
+        \label{tab:oled_pinout}
+\end{table}
+
+\subsubsection*{MAX30102 Sensor}
+\vspace{-1.5em}
+\begin{table}[H]
+        \begin{tabular}{|c|c|c|c|c|c|c|c|c|}
+        \hline
+             \textbf{Sensor} & GND & SCL & SDA & VIN & INT & IRD & RD & GND\\
+        \hline
+             \textbf{Board}    & GND & GPIO22  & GPIO21 & 3.3V  & N/C   & N/C & N/C & N/C \\
+        \hline
+        \end{tabular}
+        \label{tab:sensor_pinout}
+\end{table}
+
+\subsubsection*{KY-040 Rotary encoder}
+\vspace{-1.5em}
+\begin{table}[H]
+        \begin{tabular}{|c|c|c|c|c|c|}
+        \hline
+             \textbf{Encoder} & GND & VCC & CLK & DT & SW\\
+        \hline
+             \textbf{Board}   & GND & 3.3V & GPIO25  & GPIO26 & GPIO27\\
+        \hline
+        \end{tabular}
+        \label{tab:encoder_pinout}
+\end{table}
+
+\subsection{Compilation Instructions}
+After unpacking the project, navigate to the \texttt{hr\_monitor} directory.
+Using the ESP-IDF environment (or the ESP-IDF Visual Studio Code extension), run the following commands:
+\begin{itemize}
+    \item \texttt{idf.py build} — to compile the project
+    \item \texttt{idf.py flash} — to upload the firmware to the board
+\end{itemize}
+All required settings are preconfigured. Provided that the peripherals are wired correctly and the board is connected to the computer, the build and flashing process should complete successfully using only these commands.
+
+\subsection{Usage}
+
+To use the device, power it on and use the rotary encoder to switch between \textit{HR} and \textit{SpO\textsubscript{2}} modes. After selecting the desired mode, place a finger on the sensor.
+
+The sensor is sensitive to motion, and even small movements can negatively affect measurement accuracy. For best results, it is recommended to rest your hand on a table and keep it as still as possible while a reading is being taken.
+
+This behavior is also noted in the Arduino example referenced in the assignment%
+\footnote{\href{https://microcontrollerslab.com/esp32-heart-rate-pulse-oximeter-max30102/}{ESP32 and MAX30102 example, last accessed 21.12.2025}}.
+
+% -------------------------------------------------------- %
+
+\section{Design choices}
+\subsection{Software architecture}
+
+The firmware is structured as a modular ESP-IDF application. Individual hardware peripherals and algorithms are separated into standalone components, while the \texttt{main} application is responsible only for initialization, high-level control flow, and user interface logic.
+% -------------------------------------------------------- %
+\subsubsection{Main application}
+
+The \texttt{main} application (\texttt{main.c}) performs the following tasks:
+\begin{itemize}
+    \item Initialization of the I\textsuperscript{2}C and SPI buses
+    \item Initialization of all software components (display, encoder, sensor, algorithms)
+    \item User interface management and mode switching
+    \item Periodic sensor sampling and data processing
+    \item Displaying measured values on the OLED
+\end{itemize}
+
+All time-critical logic is implemented using a deterministic polling loop with a fixed sampling period of \texttt{10 ms}.
+
+% -------------------------------------------------------- %
+\subsection{Rotary encoder component}
+
+The rotary encoder is implemented as a separate ESP-IDF component to isolate input handling logic from the application layer.
+
+The component internally handles:
+\begin{itemize}
+    \item Decoding of rotation signals
+    \item Direction detection
+    \item Button debouncing
+\end{itemize}
+
+The main application queries the encoder using a simple interface:
+\begin{itemize}
+    \item \texttt{encoder\_get\_delta()} for rotation steps
+    \item \texttt{encoder\_button\_pressed()} for mode selection
+\end{itemize}
+
+% -------------------------------------------------------- %
+\subsection{OLED display component}
+
+The OLED display is driven using a dedicated ESP-IDF component based on the
+\texttt{SSD1306/SH1106 Driver for esp-idf}~\cite{DisplayRepo}.  
+Only the SPI-based SSD1306 functionality required for this project is retained; i2c features were removed to reduce code size.
+
+The display component provides:
+\begin{itemize}
+    \item Low-level SPI communication with the SSD1306 controller
+    \item Display initialization and reset handling
+    \item Basic text rendering at fixed line positions
+\end{itemize}
+
+The main application does not directly interact with SPI or display registers.
+Instead, all visual output is routed through a small helper function that
+formats and writes fixed-width 16-character strings (to prevent visual artifacts and cluttered code).
+
+% -------------------------------------------------------- %
+\subsection{MAX30102 sensor component}
+
+The MAX30102 sensor is implemented as a standalone ESP-IDF component.
+Its design and register-level configuration are inspired by the
+\textit{max30102\_esp\_oximeter} project by Gabriel Gardin~\cite{SensorRepo}, although significantly simplified.
+
+The component provides functions for:
+\begin{itemize}
+    \item Sensor initialization and reset
+    \item Configuration for heart-rate mode (IR LED only)
+    \item Configuration for SpO\textsubscript{2} mode (IR and RED LEDs)
+    \item Reading raw IR and RED samples from the FIFO
+    \item Reading the internal temperature sensor
+\end{itemize}
+
+The sensor is always operated in SpO\textsubscript{2} FIFO mode, which produces paired IR and RED samples. In heart-rate mode, the RED LED is disabled via configuration, allowing reuse of the same data path.
+
+
+\subsection{Heart rate signal processing}
+
+Heart rate is calculated from the infrared (IR) signal produced by the MAX30102 sensor.  
+This signal comes from a technique called \emph{photoplethysmography (PPG)}~\cite{enwiki:1328621863}, where sensor shines light into the finger and measures how much light comes back.
+
+\subsubsection*{What the IR signal looks like}
+
+The raw IR signal has two main parts:
+\begin{itemize}
+    \item A \textbf{slow baseline level} caused by skin, bone, and tissue
+    \item A \textbf{small repeating wave} caused by blood volume changing with each heartbeat
+\end{itemize}
+
+Only the small repeating wave is useful for heart rate.
+
+\subsubsection*{Removing the baseline}
+
+To isolate the heartbeat signal, the slowly changing baseline is removed using a simple \emph{exponential moving average}. This is a lightweight filter that follows slow changes
+but ignores fast ones:
+
+\[
+DC_n = \alpha \cdot DC_{n-1} + (1 - \alpha) \cdot x_n
+\]
+
+The filtered (AC) signal is then:
+\[
+AC_n = x_n - DC_n
+\]
+
+This step is common in embedded PPG systems because it is fast and requires little memory.
+
+\subsubsection*{Detecting heartbeats}
+
+A heartbeat is detected when the filtered signal:
+\begin{itemize}
+    \item Reaches a local maximum (a peak)
+    \item Is higher than a predefined noise threshold
+    \item Occurs outside a short \emph{refractory period} that prevents double-counting
+\end{itemize}
+
+This avoids detecting noise or small fluctuations as heartbeats.
+
+\subsubsection*{Heart rate calculation}
+
+Once two valid heartbeats are detected, heart rate is computed from the time between them:
+
+\[
+\text{BPM} = \frac{60000}{\Delta t}
+\]
+
+where $\Delta t$ is the time difference in milliseconds.
+
+To make the displayed value more stable, several BPM values are averaged before showing the result.
+
+% -------------------------------------------------------- %
+\subsection{SpO\texorpdfstring{\textsubscript{2}}{2} algorithm}
+
+The SpO\textsubscript{2} computation is implemented in a dedicated source file (\texttt{spo2\_algorithm.c}).
+
+Raw IR and RED samples are acquired at \texttt{100 Hz} and internally decimated to an effective rate of \texttt{25 Hz}. The algorithm operates on a sliding window of samples.
+
+The following steps are performed:
+\begin{enumerate}
+    \item Computation of DC mean values for IR and RED signals
+    \item Computation of AC RMS values
+    \item Calculation of the ratio-of-ratios:
+    $$
+    R = \frac{(AC_{RED}/DC_{RED})}{(AC_{IR}/DC_{IR})}
+    $$
+    \item Estimation of SpO\textsubscript{2} using a linear approximation:
+    $$
+    SpO_2 \approx 110 - 25 \cdot R
+    $$
+\end{enumerate}
+
+The result is validated using signal amplitude and ratio limits before being reported to the main application.
+
+% -------------------------------------------------------- %
+
+\subsection{Runtime behavior}
+
+The firmware operates in a single FreeRTOS task with a fixed execution period. Each iteration performs:
+\begin{itemize}
+    \item User input handling
+    \item Collection of sensor data
+    \item Finger proximity detection
+    \item Algorithm updates
+    \item Display refresh
+\end{itemize}
+
+Finger presence is detected using the magnitude of the IR signal. Signal processing is temporarily suspended after finger placement to allow the signal to stabilize.
+
+\section{Presentation}
+
+The project is demonstrated in the video linked below.
+For comparison purposes, a \textit{Garmin} smartwatch is used to measure heart rate. SpO\textsubscript{2} was measured directly before the video starts, in order to not prolong it.
+
+The video is hosted on YouTube and can be accessed via the following link:
+\href{https://youtu.be/ld7-9MvD2PQ}{https://youtu.be/ld7-9MvD2PQ}\\
+
+It is recommended to watch the video in at least 1080p resolution, as the OLED display is small and fine details may be difficult to see at lower quality settings.
+\newpage
+\printbibliography
+% -------------------------------------------------------- %
+\end{document}
