@@ -53,3 +53,11 @@ Tyto údaje budou přehledně zobrazeny na grafickém OLED displeji, který při
 ## Termín odevzdání
 
 **21.12.2025 23:59:59**
+
+# Hodnocení projektu IMP: xmervaj00
+- Dokumentace (až 4 b): 3
+- Funkčnost (až 5 b): 5
+- Prezentace (až 1 b): 1
+- Kvalita implementace (až 4 b): 4
+- Celkem (až 14 b): 13.0
+Komentář: Dokumentaci bych označil za solidně zpracovanou. Jen bych se pozastavil nad tím, že když už si s tím dáte takovou práci, tak proč není sekce 2.5 zaměřena trošku detailněji na popis samotné implementace. Vy tam sice máte teoreticky rozsebráno, co se zhruba odehrává, ale nevidím zde přímou naváznost na konkrétní datové struktury, použité funkce či realizované implemetačníé postupy. Prostě ta architektura firmware není z dokumentace úplně patrná. A to stačilo sem dát např. vývojový diagram s uvedením konkrétních funkcí či obdobný prvek. Co se týče komentářů zdrojového kódu, tak zde jsem veskrze spokojen. Kladně hodnotím realizaci uživatelského rozhraní na OLED displeji a jeho ovládání prostřednictvím rotačního enkodéru. Přesnost měžení tepu máte porovnanou s chytrými hodinkami, čož je jedině dobře. Tím pádem je vidět, že vám měření funguje docela rozumně.
