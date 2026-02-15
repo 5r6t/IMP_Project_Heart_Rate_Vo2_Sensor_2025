@@ -54,6 +54,12 @@ Tyto údaje budou přehledně zobrazeny na grafickém OLED displeji, který při
 
 **21.12.2025 23:59:59**
 
+---
+
+## Finálne zapojenie
+![](documentation/11039756.jpeg)
+
+---
 # Hodnocení projektu IMP: xmervaj00
 - Dokumentace (až 4 b): 3
 - Funkčnost (až 5 b): 5
