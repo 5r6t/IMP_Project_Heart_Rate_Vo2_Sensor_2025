@@ -1,22 +1,17 @@
 # Microprocessors and Embedded Systems 2025
-**Assignment Š10 – ESP32: Heart rate measurement [digital sensor]**
-using ESP-IDF
----
+**Assignment Š10 – ESP32: Heart rate measurement [digital sensor]** using ESP-IDF
+
 **Supervisor:** Václav Šimek (simekv@fit.vutbr.cz)
 
 Using any development kit based on the ESP32 SoC from Espressif and a suitable sensor with a digital output (I2C communication interface), implement a system for measuring heart rate.
 
----
-
 ## Specification of Implementation Requirements
 
-Using the Espressif ESP32 microcontroller, a MAX30102 heart rate/pulse oximeter sensor module, a graphical OLED display, and the ESP-IDF application frameworks, create a system for measuring heart rate.
+Using the Espressif ESP32 microcontroller, a **MAX30102** heart rate/pulse oximeter sensor module, a graphical OLED display, and the ESP-IDF application frameworks, create a system for measuring heart rate.
 
 The mentioned sensor can measure not only heart rate, but also blood oxygen saturation levels. Furthermore, this sensor is equipped with an I2C communication interface, through which the measured data can be read in digital representation.
 
 This data will be clearly displayed on the graphical OLED display, which you will connect to the borrowed development platform based on the ESP32 SoC.
-
----
 
 ## Documentation, Submission, and Project Evaluation
 
@@ -32,8 +27,6 @@ This data will be clearly displayed on the graphical OLED display, which you wil
   - overall quality (up to 4 points)
 - In the case of an exceptionally high-quality solution, bonus points may be awarded (a non-claimable component).
 
----
-
 ## Supporting Materials for Project Solution
 
 - [Wemos D1 R32 board wiring diagram](https://www.fit.vutbr.cz/~simekv/IMP_projekt_board_ESP32_Wemos_D1_R32.pdf)
@@ -44,18 +37,13 @@ This data will be clearly displayed on the graphical OLED display, which you wil
 - [Example of using the display module with ESP32](https://www.electronicshub.org/esp32-oled-display/)
 - [Control element module – rotary encoder KY-040](https://elty.pl/cs_CZ/p/Impulsni-modul-snimace-KY-040/1155)
 
----
-
 ## Submission Deadline
 
 **21.12.2025 23:59:59**
 
----
-
 ## Wiring
 ![](documentation/11039756.jpeg)
 
----
 ## Evaluation
 - Documentation: 3/4 points
 - Functionality: 5/5 points
@@ -71,6 +59,6 @@ Comment: I would describe the documentation as solidly prepared. I would just pa
 ## License
 This project is licensed under the GNU General Public License v3.0 or later.
 
-See the LICENSE file for details.
+See the [LICENSE](LICENSE) file for details.
 
 Copyright (C) 2026 Jaroslav Mervart
